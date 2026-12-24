@@ -1,0 +1,60 @@
+name: Filmliste aktualisieren
+
+on:
+  schedule:
+    - cron: '15 */2 * * *'      # alle 2 Stunden, Minute 15 (UTC)
+  workflow_dispatch:             # manuell anstoßen erlaubt
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Filmliste laden
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          urls=(
+            "https://liste.mediathekview.de/Filmliste-aktuell.json"
+            "https://verteiler1.mediathekview.de/Filmliste-aktuell.json"
+            "https://verteiler2.mediathekview.de/Filmliste-aktuell.json"
+          )
+          ok=0
+          for u in "${urls[@]}"; do
+            echo "Versuche: $u"
+            if curl -fL --retry 2 --connect-timeout 20 -o dist/Filmliste-aktuell.json "$u"; then
+              ok=1; break
+            fi
+          done
+          [ "$ok" = "1" ] || { echo "Keine Quelle erreichbar"; exit 1; }
+          ls -lh dist/
+
+      - name: Komprimieren + Metadaten
+        run: |
+          set -euo pipefail
+          cd dist
+          gzip -f Filmliste-aktuell.json
+          sha256sum Filmliste-aktuell.json.gz | awk '{print $1}' > filmliste.sha256
+          printf '{"updated":"%s","sha256":"%s","size":%s}\n' \
+            "$(date -u +%FT%TZ)" "$(cat filmliste.sha256)" \
+            "$(stat -c%s Filmliste-aktuell.json.gz)" > version.json
+          cat version.json
+
+      - name: Release bereitstellen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd dist
+          gh release create data-latest \
+            --title "Filmliste (automatisch aktualisiert)" \
+            --notes "Stand: $(date -u +%FT%TZ)" || true
+          gh release upload data-latest \
+            Filmliste-aktuell.json.gz version.json filmliste.sha256 --clobber
+          echo "Release aktualisiert."

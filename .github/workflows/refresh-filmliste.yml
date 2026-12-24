@@ -3,7 +3,7 @@ name: Filmliste aktualisieren
 on:
   schedule:
     - cron: '15 */2 * * *'      # alle 2 Stunden, Minute 15 (UTC)
-  workflow_dispatch:             # manuell anstoßen erlaubt
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,9 +12,16 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      NODE_VERSION: '24'
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Filmliste laden
         run: |
